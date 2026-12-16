@@ -256,3 +256,83 @@ func TestResolveSessionPreservesCanceledRequestContext(t *testing.T) {
 		t.Fatalf("ResolveSession() present=%v err=%v", present, err)
 	}
 }
+
+// racingTouchBackend 在每次写入前让另一请求提交，稳定复现同一会话的版本竞争。
+type racingTouchBackend struct {
+	session.Backend
+	beforeWrite func() error
+}
+
+func (b racingTouchBackend) CompareAndSwap(ctx context.Context, id string, version uint64, next *session.Session) error {
+	if err := b.beforeWrite(); err != nil {
+		return err
+	}
+	return b.Backend.CompareAndSwap(ctx, id, version, next)
+}
+
+func TestResolveSessionReusesConcurrentTouch(t *testing.T) {
+	client, backend, issuer := newRefreshTestClient(t)
+	item := seedValidSession(t, backend)
+	other := &Client{backend: backend, clock: issuer.Clock, sessionCookie: client.sessionCookie, sessionIdleTTL: client.sessionIdleTTL}
+	client.backend = racingTouchBackend{backend, func() error {
+		_, _, err := other.ResolveSession(requestWithSessionCookie(item.ID))
+		issuer.Clock.Advance(time.Millisecond)
+		return err
+	}}
+	cred, present, err := client.ResolveSession(requestWithSessionCookie(item.ID))
+	if err != nil || !present || cred.Auth.Subject != item.Auth.Subject {
+		t.Fatalf("concurrent touch failed: present=%t err=%v", present, err)
+	}
+	stored, err := backend.Get(t.Context(), item.ID)
+	if err != nil || stored.Version != item.Version+1 || !stored.IdleExpiresAt.Equal(refreshTestNow.Add(30*time.Minute)) {
+		t.Fatal("overlapping requests should share a single idle extension")
+	}
+}
+
+func TestResolveSessionRevalidatesTouchWinner(t *testing.T) {
+	for _, tc := range []string{"new credential", "last attempt", "expired token", "logged out", "no progress"} {
+		t.Run(tc, func(t *testing.T) {
+			client, backend, issuer := newRefreshTestClient(t)
+			item := seedValidSession(t, backend)
+			client.backend = racingTouchBackend{backend, func() error {
+				if tc == "logged out" {
+					return backend.Delete(t.Context(), item.ID)
+				}
+				next, err := backend.Get(t.Context(), item.ID)
+				if err != nil {
+					return err
+				}
+				next.Version++
+				if tc != "no progress" && (tc != "last attempt" || next.Version == item.Version+4) {
+					next.LastSeenAt = issuer.Clock.Now()
+					next.Auth.DisplayName = "Updated"
+					next.Tokens.AccessToken = "updated"
+				}
+				if tc == "expired token" {
+					next.Tokens.AccessTokenExpiry = issuer.Clock.Now()
+				}
+				issuer.Clock.Advance(time.Millisecond)
+				return backend.CompareAndSwap(t.Context(), item.ID, next.Version-1, next)
+			}}
+			cred, _, err := client.ResolveSession(requestWithSessionCookie(item.ID))
+			switch tc {
+			case "new credential", "last attempt":
+				if err != nil || cred.Auth.DisplayName != "Updated" || cred.Tokens == nil {
+					t.Fatal("missing updated identity")
+				}
+				if token, e := cred.Tokens.AccessToken(t.Context()); e != nil || token != "updated" {
+					t.Fatal("stale credential")
+				}
+			case "no progress":
+				var typed *core.Error
+				if !errors.As(err, &typed) || typed.Kind != core.KindSessionUnavailable {
+					t.Fatalf("unresolved conflict: %v", err)
+				}
+			default:
+				if !errors.Is(err, core.ErrUnauthenticated) || cred.Tokens != nil {
+					t.Fatalf("invalid session accepted or misclassified: %v", err)
+				}
+			}
+		})
+	}
+}

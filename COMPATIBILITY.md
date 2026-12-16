@@ -126,3 +126,7 @@ module 仍为 `/v3`，原 RouteSpec/Route/Manifest 字段数量、顺序、签�
 Registry 模式不可混用，不在旧 Server 上自动降级。需先部署支持分类及 Application 原子迁移的 IAM Server，
 再按维护窗口升级业务调用方；SDK 发布不代表生产迁移或部署已完成。
 协议、集合关系及共享 golden 摘要见 [分类契约](docs/iam-core-catalog-v4-policy-classification-contract.md)。
+
+## v3.8.1 — BFF 并发续期
+
+同一会话发生写入冲突时，SDK 会重新读取并校验会话。若其他请求已更新活跃时间，当前请求复用最新会话并独立鉴权。公开 API、Redis 存储结构和 IAM Core 协议不变，无需迁移已有会话。

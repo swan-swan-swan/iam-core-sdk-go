@@ -106,7 +106,7 @@ func (c *Client) validateResolvedSession(item *session.Session, expectedID strin
 func (c *Client) touchSession(ctx context.Context, item *session.Session) (*session.Session, error) {
 	const operation = "bff.session_touch"
 	current := cloneSessionState(item)
-	for range maxSessionTouchAttempts {
+	for attempts := 0; ; attempts++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -114,10 +114,16 @@ func (c *Client) touchSession(ctx context.Context, item *session.Session) (*sess
 		if err := c.validateResolvedSession(current, item.ID, now); err != nil {
 			return nil, err
 		}
-		if !now.After(current.LastSeenAt) {
+		if !current.Tokens.AccessTokenExpiry.After(now) {
+			return nil, bffError(core.KindUnauthenticated, operation, 0, false)
+		}
+		// 并发请求已推进活跃时间时，使用重新校验后的最新会话。
+		// 仅有版本变化（例如令牌刷新）仍需续期，最后一次冲突也需检查写入结果。
+		touched := current.Version > item.Version && current.LastSeenAt.After(item.LastSeenAt)
+		if touched || !now.After(current.LastSeenAt) {
 			return current, nil
 		}
-		if current.Version == ^uint64(0) {
+		if attempts == maxSessionTouchAttempts || current.Version == ^uint64(0) {
 			return nil, bffError(core.KindSessionUnavailable, operation, 0, true)
 		}
 		next := cloneSessionState(current)
@@ -140,7 +146,6 @@ func (c *Client) touchSession(ctx context.Context, item *session.Session) (*sess
 			return nil, c.sessionBackendError(operation, err)
 		}
 	}
-	return nil, bffError(core.KindSessionUnavailable, operation, 0, true)
 }
 
 func credentialFromSession(item *session.Session) core.Credential {

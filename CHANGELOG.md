@@ -2,6 +2,11 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## v3.8.1
+
+- Reuse a valid concurrent BFF session touch after a version conflict, including on the final write attempt. This prevents spurious session unavailability when a page loads multiple resources at once.
+- Revalidate the latest session and token expiry before returning credentials. Keep per-request authorization and bounded retries for conflicts without an idle extension.
+
 ## v3.8.0
 
 - Add opt-in ClassifiedRouteSpec and ClassifiedRegistry APIs for explicit FullAccess, ReadOnlyAccess and CardAccess declarations.

@@ -1,6 +1,6 @@
 # IAM Core Go SDK
 
-本仓库提供面向 IAM Core 的 Go SDK。当前版本 `v3.8.1` 使用单一 Go Module，支持 HTTP Catalog 部署代次协议。
+本仓库提供面向 IAM Core 的 Go SDK。当前版本 `v3.9.0` 使用单一 Go Module，支持 HTTP Catalog 部署代次协议。
 Module 路径为
 `github.com/swan-swan-swan/iam-core-sdk-go/v3`，并在同一版本中明确划分两类能力：
 
@@ -29,7 +29,7 @@ RPC 暂不支持，也没有 RPC package、adapter 或兼容承诺。
 根 Module 同时包含 Runtime、Management、Gin Adapter 与 Redis Adapter。安装当前版本：
 
 ```bash
-go get github.com/swan-swan-swan/iam-core-sdk-go/v3@v3.8.1
+go get github.com/swan-swan-swan/iam-core-sdk-go/v3@v3.9.0
 ```
 
 根 Module 的依赖图包含 Gin 和 go-redis，但未 import 对应 Adapter 的程序不会编译或链接这些

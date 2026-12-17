@@ -131,10 +131,12 @@ Registry 模式不可混用，不在旧 Server 上自动降级。需先部署支
 
 同一会话发生写入冲突时，SDK 会重新读取并校验会话。若其他请求已更新活跃时间，当前请求复用最新会话并独立鉴权。公开 API、Redis 存储结构和 IAM Core 协议不变，无需迁移已有会话。
 
-未发布的可选扩展 `domain_display_names` 支持 v3 和 v4。省略字段时保持原报文和摘要。启用前先升级 IAM，旧服务端会拒绝未知字段。使用 Manifest 结构体字面量时请指定字段名。禁止自动回退。
+## v3.9.0 — HTTP 目录业务域名称与管理端兼容性
 
-## 未发布 — 管理端 HTTP 资源目录
+可选扩展 `domain_display_names` 支持 v3 和 v4。省略字段时保持原报文和摘要。启用前先升级 IAM，旧服务端会拒绝未知字段。使用 Manifest 结构体字面量时请指定字段名。禁止自动回退。
+
+### 管理端 HTTP 资源目录
 
 `management/catalog.Client.Get` 兼容 IAM Core v1.8.1、v1.13.5 和带 `domain_names` 的目录响应。
 `ResourceServer`、`Resource`、`Action`、`MethodMapping` 和 `Catalog` 新增响应字段。调用方手工构造这些结构体时请使用带字段名的字面量。
-未知字段仍会触发 `KindProtocol`。注册及心跳协议不受本次修复影响。详见[目录读取契约](docs/iam-core-catalog-v4-policy-classification-contract.md#管理端读取目录未发布)。
+未知字段仍会触发 `KindProtocol`。注册及心跳协议不受本次修复影响。详见[目录读取契约](docs/iam-core-catalog-v4-policy-classification-contract.md#管理端读取目录)。

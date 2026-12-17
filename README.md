@@ -311,3 +311,15 @@ PDP 消费同一声明的 `Spec`，Catalog 消费完整 wrapper；导出完整�
 旧 `NewRegistry`、四字段公共类型及 v3 JSON/hash 保持兼容，v4 失败不自动回退。Go module 保持 `/v3`。
 详见 [v4 分类协议与迁移边界](docs/iam-core-catalog-v4-policy-classification-contract.md)及
 [离线导出示例](examples/runtime/catalog/main.go)，示例仅输出非敏感 Manifest，不执行注册或迁移。
+
+### 业务域名称
+
+在已登记 `ledger9:audit-trail:select` 等路由后、调用 Sync 前声明名称。两种 Registry 使用相同的方法。
+
+```go
+if err := registry.RegisterDomainDisplayName("ledger9:audit-trail", "审计日志"); err != nil {
+    return err
+}
+```
+
+先确认服务端支持该字段。首次启用、更名或撤回声明均需递增 deployment_generation。详见[清单契约](docs/iam-core-catalog-v4-policy-classification-contract.md)。

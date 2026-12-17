@@ -68,3 +68,7 @@ Registrar HTTPS Basic 与已弃用的显式 Tokens 兼容入口保持互斥；�
 SDK 正式发布使用独立批准的发布流程；生产 DDL、部署、plan/apply 和账号验收仍须另行批准。
 
 参阅离线可运行示例 [`examples/runtime/catalog`](../examples/runtime/catalog/main.go)。
+
+### v3 / v4 可选域名称
+
+完整清单及摘要在 routes 后加入可选对象 `"domain_display_names":{"ledger9:audit-trail":"审计日志"}`，按键排序，空对象在编码时省略。键必须来自本服务路由 Action 的前两段，iam 和 opsws 保留。名称由 1–48 个字母、汉字、数字、内部空格和分隔符 `·/（）()_.-` 组成，至少包含一个字母、汉字或数字。一个域的有效服务声明必须同名。撤回仅需在新一代清单中省略该名称。手工覆盖只影响展示，不能消除 SDK 冲突。先完成数据库审批、迁移和 IAM 升级，再使用 Registrar 发送新清单。摘要变化需递增部署代次，心跳携带新的摘要。

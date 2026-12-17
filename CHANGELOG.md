@@ -2,6 +2,10 @@
 
 All notable changes follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Add optional domain display names for v3/v4 registration and heartbeat digests.
+
 ## v3.8.1
 
 - Reuse a valid concurrent BFF session touch after a version conflict, including on the final write attempt. This prevents spurious session unavailability when a page loads multiple resources at once.

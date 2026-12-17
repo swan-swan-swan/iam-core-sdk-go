@@ -310,3 +310,79 @@ func TestClassifiedConflictIdentifiesPolicyClass(t *testing.T) {
 		t.Fatalf("class validation error=%v", err)
 	}
 }
+
+// TestDomainNamesWire 验证两种协议的登记、不可变快照、续约和跨组件摘要。
+func TestDomainNamesWire(t *testing.T) {
+	for version, hash := range map[string]string{"3": "cfda67e3712d98d250c85cc2ecbb48f1f38ccef94baa3cdb6032b44177c51a58", "4": "f9f13b98a582054c2666ba2d1b1807f932c7328b920a76cc26e947a37255f222"} {
+		t.Run(version, func(t *testing.T) {
+			digest := "sha256:" + hash
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if r.Method == "PUT" {
+					labels, _ := body["domain_display_names"].(map[string]any)
+					if labels["ledger9:audit-trail"] != "审计日志" || body["schema_version"] != version {
+						t.Error(body)
+					}
+				} else if body["manifest_hash"] != digest {
+					t.Error(body)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"application": "ledger9", "catalog_hash": heartbeatHash, "deployment_generation": 101, "manifest_hash": digest, "changed": true}})
+			}))
+			defer srv.Close()
+			cfg := classifiedConfig(srv.URL)
+			cfg.Application = "ledger9"
+			cfg.Service = "billing-api"
+			spec := catalogSpec(t, "/audit", "billing.audit.select", "ledger9:audit-trail:select")
+			r, err := httpcatalog.NewRegistry(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if version == "4" {
+				r, err = httpcatalog.NewClassifiedRegistry(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, e := httpauthz.NewClassifiedRouteSpec(spec.Method, spec.RouteTemplate, spec.Name, spec.Action, authzcontract.PolicyClassReadOnlyAccess)
+				if e != nil {
+					t.Fatal(e)
+				}
+				err = r.RegisterClassified(c)
+			} else {
+				err = r.Register(spec)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range []string{"", " 名", "名 ", "名\n", "名\u202e", "<b>", "—", strings.Repeat("字", 49)} {
+				if r.RegisterDomainDisplayName("ledger9:audit-trail", v) == nil {
+					t.Errorf("accepted %q", v)
+				}
+			}
+			if r.RegisterDomainDisplayName("ledger9:other", "越界") == nil {
+				t.Fatal("invalid domain")
+			}
+			for range 2 {
+				if err = r.RegisterDomainDisplayName("ledger9:audit-trail", "审计日志"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r.RegisterDomainDisplayName("ledger9:audit-trail", "重复") == nil {
+				t.Fatal("collision")
+			}
+			if version == "4" {
+				snapshot, _ := r.ExportClassifiedManifest()
+				snapshot.DomainDisplayNames["ledger9:audit-trail"] = "外部修改"
+			}
+			if _, err = r.Sync(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err = r.HeartbeatOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

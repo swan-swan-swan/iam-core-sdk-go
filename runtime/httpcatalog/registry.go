@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -76,6 +77,8 @@ type Manifest struct {
 	Release              string  `json:"release"`
 	DeploymentGeneration uint64  `json:"deployment_generation"`
 	Routes               []Route `json:"routes"`
+	// DomainDisplayNames 按 server:domain 声明本服务路由所属域的可选显示名。
+	DomainDisplayNames map[string]string `json:"domain_display_names,omitempty"`
 }
 
 // ManifestDigest 按服务端固定字段顺序计算完整路由清单摘要，不包含 release 或部署代次。
@@ -87,12 +90,25 @@ func (manifest Manifest) ManifestDigest() (string, error) {
 		}
 		return routes[i].Method < routes[j].Method
 	})
+	if len(manifest.DomainDisplayNames) > 0 {
+		domains := make(map[string]bool)
+		for _, route := range routes {
+			domains[domainKey(route.Action)] = true
+		}
+		for key, label := range manifest.DomainDisplayNames {
+			if !domains[key] || !validDomainName(key, label) {
+				return "", errCatalogRegistration
+			}
+		}
+	}
 	input := struct {
 		SchemaVersion string  `json:"schema_version"`
 		Application   string  `json:"application"`
 		Service       string  `json:"service"`
 		Routes        []Route `json:"routes"`
-	}{manifest.SchemaVersion, manifest.Application, manifest.Service, routes}
+		// DomainDisplayNames 按 server:domain 声明本服务路由所属域的可选显示名。
+		DomainDisplayNames map[string]string `json:"domain_display_names,omitempty"`
+	}{manifest.SchemaVersion, manifest.Application, manifest.Service, routes, manifest.DomainDisplayNames}
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		return "", err
@@ -112,18 +128,19 @@ type Result struct {
 
 // Registry 收集代码路由并维护最近一次同步健康状态。
 type Registry struct {
-	mu               sync.RWMutex
-	config           Config
-	endpoint         string
-	client           *http.Client
-	routes           map[string]Route
-	classifiedRoutes map[string]ClassifiedRoute
-	routesVersion    uint64
-	synced           bool
-	lastErr          error
-	catalogHash      string
-	manifestHash     string
-	fenced           bool
+	mu                 sync.RWMutex
+	config             Config
+	endpoint           string
+	client             *http.Client
+	routes             map[string]Route
+	classifiedRoutes   map[string]ClassifiedRoute
+	domainDisplayNames map[string]string
+	routesVersion      uint64
+	synced             bool
+	lastErr            error
+	catalogHash        string
+	manifestHash       string
+	fenced             bool
 }
 
 // NewRegistry 创建启动目录 Registry。
@@ -234,7 +251,7 @@ func (r *Registry) manifestSnapshot() (manifestDigest, uint64, error) {
 		routes = append(routes, route)
 	}
 	sort.Slice(routes, func(i, j int) bool { return routes[i].Name < routes[j].Name })
-	return Manifest{SchemaVersion: ManifestSchemaVersion, Application: r.config.Application, Service: r.config.Service, Release: r.config.Release, DeploymentGeneration: r.config.DeploymentGeneration, Routes: routes}, r.routesVersion, nil
+	return Manifest{SchemaVersion: ManifestSchemaVersion, Application: r.config.Application, Service: r.config.Service, Release: r.config.Release, DeploymentGeneration: r.config.DeploymentGeneration, Routes: routes, DomainDisplayNames: maps.Clone(r.domainDisplayNames)}, r.routesVersion, nil
 }
 
 // recordSync 保存不包含远端正文或凭据的同步终态。

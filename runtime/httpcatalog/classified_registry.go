@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 
 	"github.com/swan-swan-swan/iam-core-sdk-go/v3/runtime/authzcontract"
@@ -42,6 +43,8 @@ type ClassifiedManifest struct {
 	DeploymentGeneration uint64 `json:"deployment_generation"`
 	// Routes 是带有显式分类的完整路由集合。
 	Routes []ClassifiedRoute `json:"routes"`
+	// DomainDisplayNames 按 server:domain 声明本服务路由所属域的可选显示名。
+	DomainDisplayNames map[string]string `json:"domain_display_names,omitempty"`
 }
 
 // ManifestDigest 按固定字段顺序和name、method排序计算v4摘要，包含分类。
@@ -53,12 +56,25 @@ func (manifest ClassifiedManifest) ManifestDigest() (string, error) {
 		}
 		return routes[i].Method < routes[j].Method
 	})
+	if len(manifest.DomainDisplayNames) > 0 {
+		domains := make(map[string]bool)
+		for _, route := range routes {
+			domains[domainKey(route.Action)] = true
+		}
+		for key, label := range manifest.DomainDisplayNames {
+			if !domains[key] || !validDomainName(key, label) {
+				return "", errCatalogRegistration
+			}
+		}
+	}
 	input := struct {
 		SchemaVersion string            `json:"schema_version"`
 		Application   string            `json:"application"`
 		Service       string            `json:"service"`
 		Routes        []ClassifiedRoute `json:"routes"`
-	}{manifest.SchemaVersion, manifest.Application, manifest.Service, routes}
+		// DomainDisplayNames 按 server:domain 声明本服务路由所属域的可选显示名。
+		DomainDisplayNames map[string]string `json:"domain_display_names,omitempty"`
+	}{manifest.SchemaVersion, manifest.Application, manifest.Service, routes, manifest.DomainDisplayNames}
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		return "", err
@@ -142,5 +158,5 @@ func (r *Registry) classifiedManifestLocked() (ClassifiedManifest, error) {
 		}
 		return routes[i].Method < routes[j].Method
 	})
-	return ClassifiedManifest{SchemaVersion: ClassifiedManifestSchemaVersion, Application: r.config.Application, Service: r.config.Service, Release: r.config.Release, DeploymentGeneration: r.config.DeploymentGeneration, Routes: routes}, nil
+	return ClassifiedManifest{SchemaVersion: ClassifiedManifestSchemaVersion, Application: r.config.Application, Service: r.config.Service, Release: r.config.Release, DeploymentGeneration: r.config.DeploymentGeneration, Routes: routes, DomainDisplayNames: maps.Clone(r.domainDisplayNames)}, nil
 }

@@ -4,6 +4,7 @@ All notable changes follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- Fix strict decoding of IAM Core v1.13.5 catalog responses and optional domain names in `management/catalog`. Use keyed literals for extended response structs.
 - Add optional domain display names for v3/v4 registration and heartbeat digests.
 
 ## v3.8.1
